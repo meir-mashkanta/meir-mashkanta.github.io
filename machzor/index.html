@@ -286,13 +286,14 @@ function updateSummary(){
     : `עוד לא מילאתם שם וטלפון – <a onclick="go('')">חזרה למילוי הפרטים</a>`;
 }
 const fileIn=document.getElementById('file'), drop=document.getElementById('drop');
-const MAXF=10, MAXB=10*1024*1024;
+const MAXF=10, MAXB=10*1024*1024, MAXT=18*1024*1024;
 function addFiles(list){
   const err=document.getElementById('err'); err.textContent='';
   Array.from(list||[]).forEach(f=>{
     if(files.some(x=>x.name===f.name && x.size===f.size)) return;
     if(f.size>MAXB){ err.textContent='הקובץ "'+f.name+'" גדול מדי (מעל 10 מגה). אפשר לשלוח אותו במייל ל־1@0548595949.com'; return; }
     if(files.length>=MAXF){ err.textContent='אפשר להעלות עד '+MAXF+' קבצים.'; return; }
+    if(files.reduce((s,x)=>s+x.size,0)+f.size>MAXT){ err.textContent='כל הקבצים ביחד גדולים מדי (מעל 18 מגה). אפשר לשלוח את השאר במייל ל־1@0548595949.com'; return; }
     files.push(f);
   });
   renderFiles();
@@ -316,20 +317,13 @@ function send(){
   sending=true; err.textContent='';
   const btn=document.querySelector('.send'); btn.disabled=true;
   const readB64=f=>new Promise((res,rej)=>{const rd=new FileReader(); rd.onload=()=>res(String(rd.result).split(',')[1]); rd.onerror=rej; rd.readAsDataURL(f);});
-  const total=files.length; let done=0;
   leadSent=true;
-  (async()=>{
-    for(const f of files.slice()){
-      btn.textContent= total>1 ? 'שולח קובץ '+(done+1)+' מתוך '+total+'…' : 'שולח… רגע אחד';
-      const b64=await readB64(f);
-      const r=await post({type:'report', name:val('name'), tel:val('tel'), mail:val('mail'), bank:BANKS[current].name,
-          fileName: total>1 ? '('+(done+1)+' מתוך '+total+') '+f.name : f.name, fileType:f.type||'application/pdf', fileData:b64, website:document.getElementById('website').value});
-      if(!(r && r.ok)) throw 0;
-      done++; files.splice(files.indexOf(f),1); renderFiles();
-    }
-  })()
-    .then(()=>go('thanks'))
-    .catch(()=>{ err.innerHTML=(done?'נשלחו '+done+' קבצים. הקבצים שנשארו ברשימה לא נשלחו – לחצו שוב על שליחה. ':'משהו השתבש בשליחה. נסו שוב, ')+'או התקשרו אליי ל־<a href="tel:0548595949">054-859-5949</a>.'; if(!done) leadSent=false; })
+  btn.textContent= files.length>1 ? 'שולח '+files.length+' קבצים… רגע אחד' : 'שולח… רגע אחד';
+  Promise.all(files.map(f=>readB64(f).then(b64=>({fileName:f.name, fileType:f.type||'application/pdf', fileData:b64}))))
+    .then(list=>post({type:'report', name:val('name'), tel:val('tel'), mail:val('mail'), bank:BANKS[current].name,
+          files:list, website:document.getElementById('website').value}))
+    .then(r=>{ if(r && r.ok){ files=[]; renderFiles(); go('thanks'); } else throw 0; })
+    .catch(()=>{ err.innerHTML='משהו השתבש בשליחה. נסו שוב, או התקשרו אליי ל־<a href="tel:0548595949">054-859-5949</a>.'; leadSent=false; })
     .finally(()=>{ sending=false; btn.disabled=false; btn.textContent='שליחה לבדיקה'; });
 }
 window.addEventListener('hashchange',route); route();
